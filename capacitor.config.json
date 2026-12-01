@@ -1,0 +1,8 @@
+{
+  "appId": "com.unai.tickets",
+  "appName": "Tickets",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never"
+  }
+}

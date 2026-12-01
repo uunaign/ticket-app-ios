@@ -1,0 +1,62 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Generar proyecto iOS
+        run: npx cap add ios
+
+      - name: Permisos, orientación, icono y splash
+        run: |
+          PLIST=ios/App/App/Info.plist
+          PB=/usr/libexec/PlistBuddy
+          $PB -c "Add :NSCameraUsageDescription string Para fotografiar tus tickets" "$PLIST"
+          $PB -c "Add :NSPhotoLibraryUsageDescription string Para elegir fotos de tus tickets" "$PLIST"
+          $PB -c "Delete :UISupportedInterfaceOrientations" "$PLIST" || true
+          $PB -c "Add :UISupportedInterfaceOrientations array" "$PLIST"
+          $PB -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationPortrait" "$PLIST"
+          for f in ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png; do
+            [ -f "$f" ] && cp resources/icon.png "$f"
+          done
+          for f in ios/App/App/Assets.xcassets/Splash.imageset/*.png; do
+            [ -f "$f" ] && cp resources/splash.png "$f"
+          done
+          true
+
+      - name: Compilar sin firmar
+        run: |
+          cd ios/App
+          if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
+          xcodebuild $TARGET -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath ../../build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Empaquetar IPA
+        run: |
+          APP=$(find build/Build/Products -maxdepth 3 -name "App.app" | head -1)
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Tickets.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tickets-ipa
+          path: Tickets.ipa
+          if-no-files-found: error
